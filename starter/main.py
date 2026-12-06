@@ -167,8 +167,7 @@ def shopping_list(ids: str):
 #   otherwise 422; unknown recipe -> 404.
 # - Only a quantity at the start of the ingredient is scaled. Recognised forms:
 #     whole / decimal     "200 g flour", "200g flour", "1.5 cups milk"
-#     comma decimal       "1,5 kg potatoes" (1-2 digits after the comma;
-#                         "1,000 g" with groups of 3 is a thousands separator)
+#     comma decimal       "1,5 kg potatoes", "1,25 kg" (1-2 digits after the comma)
 #     fraction            "1/2 tsp salt"
 #     mixed number        "1 1/2 cups", "1-1/2 cups" (US style; NOT a range)
 #     Unicode fraction    "½ cup", "1½", "1 ½", "1-½ cups" (½ ⅓ ⅔ ¼ ¾ ⅕-⅘ ⅙ ⅚ ⅛-⅞)
@@ -176,7 +175,12 @@ def shopping_list(ids: str):
 #   The rest of the text is kept exactly as written.
 # - Ingredients with no leading quantity ("salt to taste") are left unchanged,
 #   as are ones whose number runs into something we cannot read ("2.5.1 x",
-#   "1/0 cup"), so an amount is never silently half-scaled.
+#   "1/0 cup", a range whose second end is unreadable), so an amount is never
+#   silently half-scaled.
+# - A comma followed by exactly 3 digits ("1,250", "1,000", "12,500") is
+#   ambiguous: a thousands separator in English (1250) but a decimal comma in
+#   much of Europe (1.25). Guessing wrong is a silent 1000x error, so such
+#   lines are left unchanged rather than scaled.
 # - Results are plain decimals rounded to 2 places with trailing zeros dropped
 #   ("1/2 cup" x 3 -> "1.5 cup"); a comma-decimal input keeps a comma
 #   ("1,25 kg" x 2 -> "2,5 kg"). Tiny non-zero amounts keep 2 significant
@@ -193,12 +197,13 @@ _QTY = (
     r"|\d+/\d+"                       # fraction: "1/2"
     rf"|\d+(?:\s*|-){_UF}"            # whole + unicode: "1½", "1 ½", "1-½"
     rf"|{_UF}"                        # unicode alone: "½"
-    r"|\d{1,3}(?:,\d{3})+(?:\.\d+)?"  # thousands: "1,000", "1,000.5"
     r"|\d+,\d{1,2}"                   # comma decimal: "1,5"
     r"|\d+(?:\.\d+)?"                 # whole / decimal: "200", "1.5"
 )
 # A quantity must not run straight into more number-like text.
 _NOT_MORE_NUMBER = rf"(?![\d./]|,\d|\s*{_UF})"
+# A range separator followed by something number-like that _QTY did not read.
+_UNREAD_RANGE_END = re.compile(rf"(?:\s*[-–]\s*|\s*to\s*)(?:\d|{_UF})")
 _LEADING_QTY = re.compile(
     rf"^(?P<lead>\s*)(?P<a>{_QTY}){_NOT_MORE_NUMBER}"
     rf"(?:(?P<sep>\s*[-–]\s*|\s*to\s*)(?P<b>{_QTY}){_NOT_MORE_NUMBER})?"
@@ -210,7 +215,6 @@ def _parse_qty(text: str) -> float | None:
     text = text.strip()
     if re.fullmatch(r"\d+,\d{1,2}", text):
         return float(text.replace(",", "."))
-    text = text.replace(",", "")  # thousands separators
     total = 0.0
     for part in re.findall(rf"\d+/\d+|\d+(?:\.\d+)?|{_UF}", text):
         if part in _UNICODE_FRACTIONS:
@@ -239,7 +243,7 @@ def _format_qty(value: float, comma: bool = False) -> str:
 
 def scale_ingredient(ingredient: str, factor: float) -> str:
     m = _LEADING_QTY.match(ingredient)
-    if not m:
+    if not m or (m["b"] is None and _UNREAD_RANGE_END.match(ingredient, m.end())):
         return ingredient
     tokens = [m["a"]] + ([m["b"]] if m["b"] else [])
     values = [_parse_qty(t) for t in tokens]

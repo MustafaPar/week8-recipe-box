@@ -208,11 +208,20 @@ def test_scaled_recipe_fractional_factor():
         ("⅛ tsp pepper", 4, "0.5 tsp pepper"),
         ("1-½ cups", 2, "3 cups"),
         ("½-1 cup", 2, "1-2 cup"),
-        # comma decimals (keep the comma) and thousands separators
+        # comma decimals (keep the comma)
         ("1,5 kg potatoes", 2, "3 kg potatoes"),
         ("1,25 kg potatoes", 2, "2,5 kg potatoes"),
         ("0,5 l milk", 3, "1,5 l milk"),
-        ("1,000 g flour", 2, "2000 g flour"),
+        # comma + exactly 3 digits is ambiguous (1250 or 1.25?): left unchanged
+        ("1,000 g flour", 2, "1,000 g flour"),
+        ("1,250 kg flour", 2, "1,250 kg flour"),
+        ("12,500 g sugar", 2, "12,500 g sugar"),
+        ("1,000.5 g flour", 2, "1,000.5 g flour"),
+        ("1,5-1,250 kg flour", 2, "1,5-1,250 kg flour"),
+        ("1,250-2 kg flour", 2, "1,250-2 kg flour"),
+        ("2 to 1,250 g", 2, "2 to 1,250 g"),
+        ("2-3.5.1 g", 2, "2-3.5.1 g"),
+        ("1,5-2 kg flour", 2, "3-4 kg flour"),
         ("2, chopped onions", 2, "4, chopped onions"),
         # anything we cannot read fully is left alone, never half-scaled
         ("1,5,2 things", 2, "1,5,2 things"),
