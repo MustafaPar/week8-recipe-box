@@ -188,6 +188,39 @@ def test_scaled_recipe_fractional_factor():
         ("", 2, ""),
         ("1/0 cup nonsense", 2, "1/0 cup nonsense"),
         ("2.5.1 widgets", 2, "2.5.1 widgets"),
+        # revision 1: US hyphenated mixed numbers are not ranges
+        ("1-1/2 cups flour", 2, "3 cups flour"),
+        ("2-1/4 cups flour", 4, "9 cups flour"),
+        ("1-2 cups flour", 2, "2-4 cups flour"),
+        ("1/2-1 cup flour", 2, "1-2 cup flour"),
+        # ranges written with "to"
+        ("2 to 3 eggs", 2, "4 to 6 eggs"),
+        ("1/2 to 1 cup milk", 2, "1 to 2 cup milk"),
+        ("2 to3 eggs", 2, "4 to6 eggs"),
+        ("2 tomatoes", 2, "4 tomatoes"),
+        ("2 to taste", 2, "4 to taste"),
+        # Unicode fractions
+        ("½ cup milk", 2, "1 cup milk"),
+        ("1½ cups milk", 2, "3 cups milk"),
+        ("1 ½ cups milk", 2, "3 cups milk"),
+        ("¾ tsp salt", 2, "1.5 tsp salt"),
+        ("⅓ cup oil", 3, "1 cup oil"),
+        ("⅛ tsp pepper", 4, "0.5 tsp pepper"),
+        ("1-½ cups", 2, "3 cups"),
+        ("½-1 cup", 2, "1-2 cup"),
+        # comma decimals (keep the comma) and thousands separators
+        ("1,5 kg potatoes", 2, "3 kg potatoes"),
+        ("1,25 kg potatoes", 2, "2,5 kg potatoes"),
+        ("0,5 l milk", 3, "1,5 l milk"),
+        ("1,000 g flour", 2, "2000 g flour"),
+        ("2, chopped onions", 2, "4, chopped onions"),
+        # anything we cannot read fully is left alone, never half-scaled
+        ("1,5,2 things", 2, "1,5,2 things"),
+        ("1/2/3 cup", 2, "1/2/3 cup"),
+        # formatting edge cases
+        ("0 g salt", 2, "0 g salt"),
+        ("1 g yeast", 1e-7, "0.0000001 g yeast"),
+        ("9" * 400 + " g flour", 2, "9" * 400 + " g flour"),
     ],
 )
 def test_scale_ingredient(ingredient, factor, expected):
@@ -210,9 +243,32 @@ def test_scaled_missing_factor_422():
     assert client.get(f"/recipes/{rid}/scaled").status_code == 422
 
 
-@pytest.mark.parametrize("factor", ["0", "-1", "abc", "", "inf", "nan"])
+@pytest.mark.parametrize(
+    "factor", ["0", "-1", "abc", "", "inf", "-inf", "nan", "Infinity", "1e308", "1000.5", "0.001"]
+)
 def test_scaled_invalid_factor_422(factor):
     rid = _make("Soup", ["1 l stock"])
     r = client.get(f"/recipes/{rid}/scaled", params={"factor": factor})
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("factor, expected", [("0.01", "2 g flour"), ("1000", "200000 g flour")])
+def test_scaled_factor_bounds_are_inclusive(factor, expected):
+    rid = _make("Bounds", ["200 g flour"])
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": factor})
+    assert r.status_code == 200
+    assert r.json()["ingredients"] == [expected]
+
+
+def test_scaled_invalid_factor_uses_standard_422_format():
+    rid = _make("Soup", ["1 l stock"])
+    for factor in ("inf", "nan", "0", "abc"):
+        detail = client.get(f"/recipes/{rid}/scaled", params={"factor": factor}).json()["detail"]
+        assert isinstance(detail, list) and detail[0]["loc"] == ["query", "factor"], factor
+
+
+def test_scaled_recipe_mixed_notations_via_api():
+    rid = _make("Mixed", ["1-1/2 cups flour", "2 to 3 eggs", "1½ cups milk", "1,5 kg potatoes"])
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": 2})
+    assert r.json()["ingredients"] == ["3 cups flour", "4 to 6 eggs", "3 cups milk", "3 kg potatoes"]
 # --- end Task 3 ---------------------------------------------------------------
