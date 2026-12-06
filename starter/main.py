@@ -80,10 +80,27 @@ def create_recipe(recipe: RecipeIn):
 
 
 @app.get("/recipes")
-def list_recipes():
+def list_recipes(tag: str | None = None):
     with closing(get_db()) as conn:
         rows = conn.execute("SELECT * FROM recipes ORDER BY id").fetchall()
-    return [_row_to_recipe(r) for r in rows]
+    recipes = [_row_to_recipe(r) for r in rows]
+    return _filter_by_tag(recipes, tag)
+
+
+# --- Task 2: tag filter -------------------------------------------------------
+# GET /recipes?tag=breakfast keeps only recipes that carry that tag.
+# Matching is case-insensitive and ignores surrounding whitespace, but must be a
+# whole tag ("break" does not match "breakfast"). A missing or blank tag means
+# "no filter", so GET /recipes behaves exactly as before.
+def _filter_by_tag(recipes: list[dict], tag: str | None) -> list[dict]:
+    if tag is None or not tag.strip():
+        return recipes
+    wanted = tag.strip().casefold()
+    return [
+        rec for rec in recipes
+        if any(t.strip().casefold() == wanted for t in rec["tags"])
+    ]
+# --- end Task 2 ---------------------------------------------------------------
 
 
 @app.get("/recipes/{recipe_id}")
