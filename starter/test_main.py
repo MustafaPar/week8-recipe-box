@@ -140,3 +140,79 @@ def test_no_tag_or_blank_tag_lists_all_recipes():
     assert client.get("/recipes", params={"tag": ""}).json() == everything
     assert client.get("/recipes", params={"tag": "   "}).json() == everything
 # --- end Task 2 ---------------------------------------------------------------
+
+
+# --- Task 3: ingredient scaling -----------------------------------------------
+from main import scale_ingredient
+
+
+def test_scaled_recipe_doubles_quantities():
+    rid = _make("Bread", ["200 g flour", "1.5 cups milk", "salt to taste"])
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": 2})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] == rid
+    assert body["title"] == "Bread"
+    assert body["factor"] == 2
+    assert body["ingredients"] == ["400 g flour", "3 cups milk", "salt to taste"]
+
+
+def test_scaled_recipe_does_not_change_stored_recipe():
+    rid = _make("Cake", ["100 g sugar"])
+    client.get(f"/recipes/{rid}/scaled", params={"factor": 3})
+    assert client.get(f"/recipes/{rid}").json()["ingredients"] == ["100 g sugar"]
+
+
+def test_scaled_recipe_fractional_factor():
+    rid = _make("Half batch", ["3 eggs", "250 ml water"])
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": 0.5})
+    assert r.json()["ingredients"] == ["1.5 eggs", "125 ml water"]
+
+
+@pytest.mark.parametrize(
+    "ingredient, factor, expected",
+    [
+        ("200 g flour", 2, "400 g flour"),
+        ("200g flour", 2, "400g flour"),
+        ("1/2 tsp salt", 2, "1 tsp salt"),
+        ("1 1/2 cups sugar", 2, "3 cups sugar"),
+        ("1/2 cup oil", 3, "1.5 cup oil"),
+        ("2-3 eggs", 2, "4-6 eggs"),
+        ("2 - 3 eggs", 2, "4 - 6 eggs"),
+        ("2–3 eggs", 2, "4–6 eggs"),
+        ("1 egg", 1 / 3, "0.33 egg"),
+        ("1 pinch salt", 0.001, "0.001 pinch salt"),
+        ("  2 apples", 2, "  4 apples"),
+        ("salt to taste", 2, "salt to taste"),
+        ("eggs (2)", 2, "eggs (2)"),
+        ("", 2, ""),
+        ("1/0 cup nonsense", 2, "1/0 cup nonsense"),
+        ("2.5.1 widgets", 2, "2.5.1 widgets"),
+    ],
+)
+def test_scale_ingredient(ingredient, factor, expected):
+    assert scale_ingredient(ingredient, factor) == expected
+
+
+def test_scaled_recipe_without_ingredients():
+    rid = _make("Air", [])
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": 2})
+    assert r.status_code == 200
+    assert r.json()["ingredients"] == []
+
+
+def test_scaled_unknown_recipe_404():
+    assert client.get("/recipes/99999/scaled", params={"factor": 2}).status_code == 404
+
+
+def test_scaled_missing_factor_422():
+    rid = _make("Soup", ["1 l stock"])
+    assert client.get(f"/recipes/{rid}/scaled").status_code == 422
+
+
+@pytest.mark.parametrize("factor", ["0", "-1", "abc", "", "inf", "nan"])
+def test_scaled_invalid_factor_422(factor):
+    rid = _make("Soup", ["1 l stock"])
+    r = client.get(f"/recipes/{rid}/scaled", params={"factor": factor})
+    assert r.status_code == 422
+# --- end Task 3 ---------------------------------------------------------------

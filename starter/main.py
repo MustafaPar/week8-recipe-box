@@ -11,11 +11,13 @@ Test:
     pytest
 """
 import json
+import math
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -154,3 +156,69 @@ def shopping_list(ids: str):
                 seen.add(key)
                 items.append(name)
     return {"recipe_ids": recipe_ids, "items": items}
+
+
+# --- Task 3: ingredient scaling -----------------------------------------------
+# GET /recipes/{id}/scaled?factor=2 returns the recipe with each ingredient's
+# leading quantity multiplied by `factor`. The stored recipe is never changed.
+#
+# Rules:
+# - factor must be a finite number > 0, otherwise 422; unknown recipe -> 404.
+# - Only a quantity at the start of the ingredient is scaled: "200 g flour",
+#   "200g flour", "1.5 cups milk", "1/2 tsp salt", "1 1/2 cups sugar" and
+#   ranges such as "2-3 eggs" (both ends scaled). The rest of the text is kept
+#   exactly as written.
+# - Ingredients with no leading quantity ("salt to taste") are left unchanged,
+#   as are ones whose number runs into another number-like token ("2.5.1 x").
+# - Results are written as plain decimals rounded to 2 places with trailing
+#   zeros dropped ("1/2 cup" x 3 -> "1.5 cup", "200 g" x 1.5 -> "300 g").
+_QTY = r"\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?"
+_LEADING_QTY = re.compile(
+    rf"^(?P<lead>\s*)(?P<a>{_QTY})(?:(?P<sep>\s*[-–]\s*)(?P<b>{_QTY}))?(?![\d./])"
+)
+
+
+def _parse_qty(text: str) -> float | None:
+    parts = text.split()
+    total = 0.0
+    for part in parts:
+        if "/" in part:
+            num, den = part.split("/")
+            if int(den) == 0:
+                return None
+            total += int(num) / int(den)
+        else:
+            total += float(part)
+    return total
+
+
+def _format_qty(value: float) -> str:
+    rounded = round(value, 2)
+    if rounded == 0 and value > 0:
+        return f"{value:.2g}"  # keep tiny amounts visible instead of "0"
+    return f"{rounded:.2f}".rstrip("0").rstrip(".")
+
+
+def scale_ingredient(ingredient: str, factor: float) -> str:
+    m = _LEADING_QTY.match(ingredient)
+    if not m:
+        return ingredient
+    a = _parse_qty(m["a"])
+    b = _parse_qty(m["b"]) if m["b"] else None
+    if a is None or (m["b"] and b is None):
+        return ingredient
+    scaled = m["lead"] + _format_qty(a * factor)
+    if b is not None:
+        scaled += m["sep"] + _format_qty(b * factor)
+    return scaled + ingredient[m.end():]
+
+
+@app.get("/recipes/{recipe_id}/scaled")
+def get_scaled_recipe(recipe_id: int, factor: float = Query(..., gt=0)):
+    if not math.isfinite(factor):
+        raise HTTPException(status_code=422, detail="factor must be a finite number > 0")
+    recipe = get_recipe(recipe_id)
+    recipe["ingredients"] = [scale_ingredient(i, factor) for i in recipe["ingredients"]]
+    recipe["factor"] = factor
+    return recipe
+# --- end Task 3 ---------------------------------------------------------------
