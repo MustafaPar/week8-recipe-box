@@ -93,3 +93,47 @@ def get_recipe(recipe_id: int):
     if row is None:
         raise HTTPException(status_code=404, detail="unknown recipe")
     return _row_to_recipe(row)
+
+
+# --- Shopping list (Task 1) -------------------------------------------------
+
+
+def _parse_ids(raw: str) -> list[int]:
+    """Parse "1,2,3" into [1, 2, 3]; raise 422 on empty or malformed input."""
+    parts = [p.strip() for p in raw.split(",")]
+    if not raw.strip() or any(p == "" for p in parts):
+        raise HTTPException(status_code=422, detail="ids must be a comma-separated list of recipe ids")
+    try:
+        ids = [int(p) for p in parts]
+    except ValueError:
+        raise HTTPException(status_code=422, detail="ids must be a comma-separated list of recipe ids")
+    if any(i <= 0 for i in ids):
+        raise HTTPException(status_code=422, detail="ids must be positive integers")
+    return list(dict.fromkeys(ids))  # drop repeated ids, keep order
+
+
+@app.get("/shopping-list")
+def shopping_list(ids: str):
+    recipe_ids = _parse_ids(ids)
+    placeholders = ",".join("?" * len(recipe_ids))
+    with closing(get_db()) as conn:
+        rows = conn.execute(
+            f"SELECT * FROM recipes WHERE id IN ({placeholders})", recipe_ids
+        ).fetchall()
+    by_id = {r["id"]: _row_to_recipe(r) for r in rows}
+    missing = [i for i in recipe_ids if i not in by_id]
+    if missing:
+        raise HTTPException(
+            status_code=404,
+            detail=f"unknown recipe id(s): {', '.join(map(str, missing))}",
+        )
+    items: list[str] = []
+    seen: set[str] = set()
+    for rid in recipe_ids:
+        for ingredient in by_id[rid]["ingredients"]:
+            name = ingredient.strip()
+            key = name.casefold()
+            if name and key not in seen:
+                seen.add(key)
+                items.append(name)
+    return {"recipe_ids": recipe_ids, "items": items}
