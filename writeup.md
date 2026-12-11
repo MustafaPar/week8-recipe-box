@@ -40,7 +40,9 @@ Both agents were launched **in the same step** at 20:25:25 UTC, and each got its
 
 **Evidence of concurrency.** While the agents ran, a watcher polled both worktrees every 5 s. It logged
 file modification times and branch heads
-([`activity-log.txt`](docs/orchestration/part1-concurrent/activity-log.txt)):
+([`activity-log.txt`](docs/orchestration/part1-concurrent/activity-log.txt); a line is written only when
+something changed, and the file times are Unix epoch seconds). A copy error left this file out of the
+evidence commit `42340e2`; I added the original, unedited log later:
 - Agent A wrote `main.py` and `test_main.py` at **20:25:53** UTC.
 - Agent B wrote them at **20:25:56**.
 - Both branches had new commits by the next poll at 20:26:02: `9d176f7` (A, committed 20:26:00) and
