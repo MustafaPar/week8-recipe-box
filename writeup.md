@@ -3,9 +3,10 @@
 **Student:** Mustafa Par
 **App:** the course's Recipe Box starter (in `starter/`)
 **Who did what:** The main Claude Code session was the orchestrator: it wrote the prompts, launched the
-sub-agents, merged, resolved the conflict, made the escalation decision and drafted this writeup. I
+sub-agents, merged, resolved the conflict, made the escalation decision and drafted this writeup (except "What I learned"). I
 started the sprint, asked it to work as independently as possible, and approved publishing the result.
 I did not step in between launch and the final report.
+The reflections are based on my own thoughts and were translated from Turkish into English with AI assistance.
 **Agents:** Claude Code (Claude Opus 5.5). The orchestrator session
 launched the other agents as separate sub-agents. Each sub-agent had its own fresh context and its own
 prompt. This is the "two CLI sessions" option in the assignment, and git worktrees isolated the work.
@@ -151,13 +152,8 @@ supervision was at the level of scope and publishing, not of individual rounds.
 
 ## 4. What I learned
 
-Git worktrees made concurrency cheap and safe: two agents edited the same two files 3 seconds apart
-without interfering, and the cost moved to integration, where I resolved one predictable conflict
-(both appended tests to the end of the same file).
-A clean textual merge is not the same as a correct one, so the orchestrator still has to merge one
-branch at a time and re-run the full suite.
-The generator–critic loop was most valuable for correctness: the first version passed all of its own
-tests yet scaled `1-1/2 cups` into `2-1 cups`, and only a separate reviewer probing realistic inputs
-found such bugs.
-I also learned that an approving critic is not the end of supervision. Its "optional" note hid a silent
-1000× error, and it took a human decision to treat it as blocking.
+I definitely find using multiple agents useful. Actually, we get more than one approval mechanism
+and evaluation tool. Yes, I find it useful because the work goes through more than one approval, and
+one agent may notice a mistake or a vulnerability that another agent cannot see, or approach it from
+a different angle. I would want the agents to ask for my approval on important decisions. I still
+would not want to remove the human factor.
